@@ -1,75 +1,71 @@
-# Project Proposal: Forecasting Wildfire Hotspots and Cause in Quebec
+# Quebec Wildfires: Data Quality and Binary Classification
 
-**Author:** Quan | **Course:** COMP333 — Data Analytics | **Platform:** Databricks + Power BI
+COMP333 — Data Analytics
 
----
+- **Team members:** Quan; TODO: add the remaining team members.
+- **Topic:** Integrate Quebec wildfire and daily weather data, then measure how data preparation and feature engineering affect hotspot and cause classification.
+- **LLMs used:** TODO: list the LLMs and model versions used by the team.
+- **Final notebook:** [final_project.ipynb](notebooks/final_project.ipynb).
+- **Colab link:** TODO: add the final Colab link after converting and verifying the notebook in Colab. The current notebook runs in Databricks.
 
-## 1. Problem Statement and Motivation
+## Repository
 
-Wildfires have become one of Quebec's most consequential recurring natural hazards, with recent fire seasons (notably 2023) causing record-breaking burned area, evacuations, and air-quality impacts far beyond the fire zones themselves. The province's forest protection agency (SOPFEU) maintains a detailed historical record of every fire's origin point, cause, and dates, but — like most operational logs — this data describes *what already happened*, not *where risk is concentrated going forward*.
+```text
+.
+├── README.md
+├── data/
+│   ├── Feux_pt_ori_SHP.zip
+│   └── weather_2000_2025.zip
+├── prompts/
+├── notebooks/
+│   └── final_project.ipynb
+├── results/
+└── .gitignore
+```
 
-This project addresses that gap by building an end-to-end data engineering and machine learning pipeline that transforms raw wildfire origin records, combined with historical weather data, into two things a decision-maker could act on: (1) a forecast of which regions and time periods are likely to become fire **hotspots**, and (2) conditional on a hotspot being likely, a prediction of the probable **cause** (human activity vs. lightning) — since human-caused and lightning-caused fires call for different prevention responses (public awareness/access restrictions vs. detection/suppression readiness). Beyond the civil-protection framing, the project demonstrates the full modern data stack — multi-source data integration, governed storage, transformation, feature engineering, model training and tracking, and automated batch deployment — using a single, cloud-first platform.
+`prompts/` is reserved for prompts and LLM responses, organized by stage and LLM. `results/` is reserved for the improvement table and comparison results. Both folders currently contain only an empty `.gitkeep` file. Presentation slides will be added later as `slides.pdf`.
 
-## 2. Datasets
+## Data
 
-This project integrates **two independently sourced datasets**, which is a core requirement of the assignment and a natural fit here since neither dataset alone is sufficient for meaningful forecasting.
+The two original input archives are included in `data/` (about 7.6 MB combined). Use the archives without modifying their contents.
 
-**1. Wildfire origin points — SOPFEU / Ministère des Ressources naturelles et des Forêts (Données Québec, CC-BY).** Point-level records of every wildfire in Quebec since 1972, including start/report/extinction dates, cause (Humaine / Foudre), burned area (hectares), and precise coordinates. Scoped to **2000–2024** for this project, giving **15,078 fire records** — enough volume for robust time-series and spatial modeling while keeping scope manageable.
+| File | Source | Coverage |
+|---|---|---|
+| [Feux_pt_ori_SHP.zip](data/Feux_pt_ori_SHP.zip) | SOPFEU / MRNF, [Donnees Quebec](https://www.donneesquebec.ca/), wildfire origin points (CC-BY) | Shapefile; 1972–2024; modeling uses 2000–2024 |
+| [weather_2000_2025.zip](data/weather_2000_2025.zip) | Environment and Climate Change Canada, [Historical Climate Data](https://climate.weather.gc.ca/historical_data/search_historic_data_e.html) | Daily CSVs; 30 stations; 2000–2025; 780 files |
 
-**2. Historical daily weather — Environment and Climate Change Canada.** Daily temperature (max/min/mean) and precipitation data from **30 weather stations**, 2000–2025, selected for complete fire-season data and proximity to past fires. Station list and selection method: [docs/phase1/B_dataset_summary.md](docs/phase1/B_dataset_summary.md).
+To obtain the inputs, download the archives above from this repository. To retrieve weather observations from ECCC directly, replace `<STATION_ID>` and `<YEAR>` in this daily-data URL:
 
-**Scope: Intensive protection zone only.** SOPFEU divides Québec into an Intensive zone in the south and a Nordic zone in the north. We do not have enough weather data to model fires in the Nordic zone (they have a median **399 km** from the nearest station), so both models cover the **Intensive zone only (13,655 fires after cleaning, 2000–2024)**. Of these, **13,477** are in the model tables; the other 178 are in remote cells with no station within 300 km (40) or start in a week outside April–October (138). Nordic-zone fires stay in the cleaned data as historical records.
+```text
+https://climate.weather.gc.ca/climate_data/bulk_data_e.html?format=csv&stationID=<STATION_ID>&Year=<YEAR>&Month=1&Day=1&timeframe=2
+```
 
-## 3. Objectives
+The archive uses these 30 ECCC Station IDs for each year from 2000 through 2025:
 
-1. Build a governed, layered data pipeline (Bronze → Silver → Gold) that ingests and integrates fire and weather data from two independent sources into a model-ready feature set.
-2. Train a model that forecasts wildfire **hotspot risk** across a spatial grid and time-bin structure covering Quebec's Intensive protection zone.
-3. Train a second model that predicts the most likely **cause** (human vs. lightning) conditional on a location/time being flagged as a hotspot.
-4. Operationalize both models through **scheduled batch scoring**, rather than a live endpoint, to demonstrate a realistic, low-maintenance MLOps pattern appropriate for this project's scope.
-5. Deliver results through an interactive **Power BI dashboard** for exploration and presentation.
+```text
+10868, 5642, 5262, 5440, 26892, 5988, 10761, 10872, 5936, 5604,
+5203, 5977, 10875, 5701, 26893, 26777, 29714, 5969, 10815, 8539,
+5599, 5398, 27194, 5619, 10849, 5606, 5564, 6005, 5966, 10898
+```
 
-## 4. Methodology
+Stations were screened for April–October temperature and precipitation completeness, then selected to improve spatial coverage of historical fires. The model covers the Intensive protection zone; Nordic-zone fires remain in the cleaned historical data.
 
-**Data Integration.** This is a central challenge of the project, addressed through two distinct join operations: a **spatial join**, assigning each fire record to its nearest of the 30 weather stations using haversine distance; and a **temporal join**, merging each fire's start date against that station's daily weather record. The fire data (Shapefile) and weather data (CSV, one file per station per year) come from entirely different agencies, formats, and schemas, requiring genuine reconciliation rather than a trivial key match.
+## Run the notebook
 
-**Data Cleaning and Transformation.** The Silver layer standardizes both sources: parsing and validating fire dates and coordinates, normalizing weather column names/units, flagging outliers, and handling missing values in the weather measures (derivation from exact relationships, interpolation, or station-month means, with every filled value tagged by how it was obtained). Wind gust is recorded at some stations only and is kept without imputation.
+1. Import `notebooks/final_project.ipynb` into Databricks with Unity Catalog and serverless notebook compute.
+2. Run the first setup cell to create the `wildfire_project` catalog, schemas and `bronze.raw_files` volume. The workspace must allow those operations.
+3. Upload both ZIPs from `data/` to `/Volumes/wildfire_project/bronze/raw_files/`, keeping their filenames unchanged.
+4. Continue through the remaining cells in order. The notebook installs its dependencies and restarts Python before ingestion and modeling.
 
-**Feature Engineering.** The Gold layer aggregates integrated fire-weather records into a spatial grid × time-bin structure (e.g., region and month/week). For each grid-cell/time-bin, historical fire counts, weather conditions (temperature, precipitation) from the nearest station, day-of-year/season, and cause mix are computed, producing the feature table used for modeling.
+The notebook contains the recorded execution outputs. It uses Spark, Delta tables, Unity Catalog, the Databricks SDK and MLflow. A Colab runtime conversion is still required to meet the final Colab submission requirement.
 
-**Modeling.** A two-stage approach is used, mirroring the integration structure. 
+## Method
 
-- **Model 1** is a **binary classification model** that predicts the probability of at least one fire occurring in a given grid-cell/time-bin, using weather and historical fire features; a cell is flagged as a hotspot when its predicted probability exceeds a chosen threshold (e.g., top decile of risk).
+The workflow runs Bronze ingestion, a raw-data baseline, Silver cleaning, Gold integration and feature engineering, then model comparisons. Section 7 tunes the hotspot model; Section 8 reviews reporting-time availability and compares feature groups with fixed model settings.
 
-- **Model 2**, trained only on cells flagged as hotspots, is a second **binary classification model** predicting the most likely cause (human vs. lightning) given the same features — a meaningful distinction since dry, low-precipitation conditions favor lightning ignition while human-caused fires correlate more with access/proximity patterns. All experiments and resulting models are tracked with **MLflow**, with a promoted model designated "Production" in the Model Registry.
+- **Hotspot classification:** predict whether a grid cell-week contains at least one fire.
+- **Cause classification:** classify observed fires as lightning or human-caused; lightning is the positive class.
+- **Evaluation:** binary F1, with precision, recall and confusion counts.
+- **Time split:** train 2000–2018, validation 2019–2021, test 2022–2024.
 
-**Deployment via Batch Scoring.** Rather than a real-time API endpoint, a scheduled Databricks Job periodically loads the current Production model, scores the latest Gold-layer data, and writes results to a Predictions Delta table. This is a standard, low-overhead production pattern and avoids the need for a live serving endpoint, custom application, or container orchestration — appropriate given this project's cloud-first, infrastructure-light scope.
-
-**Visualization.** Power BI connects directly to the Databricks SQL Warehouse to read Gold and Predictions tables, presenting risk maps by region, cause breakdowns, and seasonal trend views, refreshed on the same cadence as the scoring job.
-
-## 5. Technology Stack
-
-| Layer | Tool |
-|---|---|
-| Platform | Databricks Free Edition |
-| Storage | Delta Lake (Bronze / Silver / Gold / Predictions) |
-| Governance | Unity Catalog |
-| Compute | Serverless notebooks (PySpark / Pandas / GeoPandas for shapefile ingestion) |
-| Modeling | scikit-learn, tracked via MLflow |
-| Orchestration | Databricks Jobs (scheduled batch scoring) |
-| Visualization | Power BI (via Databricks SQL Warehouse) |
-
-## 6. Expected Deliverables
-
-- A documented, layered Delta Lake pipeline (Bronze/Silver/Gold/Predictions) that integrates fire and weather data, registered in Unity Catalog.
-- Two trained and MLflow-tracked models: wildfire hotspot forecasting and conditional cause classification.
-- A scheduled batch-scoring job demonstrating an automated, reproducible deployment pattern.
-- An interactive Power BI dashboard presenting the forecast results.
-- A final report documenting design decisions, the data integration approach and challenges encountered (schema/format reconciliation, spatial + temporal joins), evaluation results, and how the project addresses data integration, cleaning/transformation, visualization, and modeling/deployment challenges.
-
-## 7. Evaluation Approach
-
-Model quality will be assessed using a **time-based train/validation/test split** (to avoid leakage from future data), with accuracy, precision/recall, and AUC for hotspot classification (fire vs. no-fire probability), and accuracy/F1-score for cause classification (human vs. lightning). Data integration quality will be assessed by the join match rate (proportion of fire records successfully matched to weather data) and the completeness and correctness of the Bronze-to-Predictions lineage within Unity Catalog.
-
-## 8. Conclusion
-
-This project demonstrates a realistic, cloud-first application of the full data engineering and MLOps stack — from two independently sourced open-government datasets, through genuine spatial and temporal data integration, governed transformation layers, feature engineering, model training and tracking, and automated batch deployment — applied to a timely and consequential civic problem for Quebec. Its two-stage modeling design, multi-source integration, and batch-scoring deployment strategy are scoped to be achievable within a course timeline while still reflecting production-realistic engineering practices.
+Original data-preparation comparisons keep held-out keys, labels, model settings and thresholds fixed. Model and feature selection use validation F1; repeated test comparisons are descriptive. Section 8 uses report-based history to address reporting delays and forecast-time availability. The selected models are available through `review_winners` with their saved thresholds.
