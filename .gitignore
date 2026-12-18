@@ -1,7 +1,7 @@
-# Raw data lives in the Databricks volume (wildfire_project.bronze.raw_files), not in git
-*.zip
-weather/
-data/
+# Track the two original input archives; ignore other local data and caches.
+/data/*
+!/data/Feux_pt_ori_SHP.zip
+!/data/weather_2000_2025.zip
 CLAUDE.md
 
 # Python / IDE
@@ -12,6 +12,11 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# Local agent configuration
+/.agents/
+/.aws/
+/.codex/
 
 # Secrets
 .databrickscfg
