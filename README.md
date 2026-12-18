@@ -106,8 +106,8 @@ The F1 for every one of the 17 stages, and for each Section 8 step, is in the no
 
 - **Prompt history:** [prompts/prompt_history.docx](prompts/prompt_history.docx) records, for each stage, what we asked Codex, what it recommended, how we checked it and what we changed, including where we disagreed with it.
 - **Two LLMs:** two team members worked in parallel, one with Codex (this notebook) and one with Claude Opus 5.5 (a local pandas/scikit-learn pipeline with three rolling validation blocks). [COMP333_LLMComparison.pdf](results/COMP333_LLMComparison.pdf) compares their approaches and results. On the same 2022–2024 test years, Codex scored higher on hotspot (0.2589 vs 0.2453) and Claude on cause (0.6968 vs Codex's 32-predictor 0.5784). Using both helped: Codex found the reporting-date leak, and Claude contributed the rolling validation and bootstrap noise check.
-- **Direct LLM prediction:** TODO. Give each LLM the data with the target column, ask it to predict the 2022–2024 test rows, and compare its F1 with our models (hotspot 0.2589, cause 0.6950).
-- **Dataset awareness:** TODO. Before sharing the files, ask each LLM what it already knows about the SOPFEU fire records and the ECCC station data, and record whether it was right.
+- **Direct LLM prediction:**  Give each LLM the data with the target column, ask it to predict the 2022–2024 test rows, and compare its F1 with our models (hotspot 0.2589, cause 0.6950).
+- **Dataset awareness:** Before sharing the files, ask each LLM what it already knows about the SOPFEU fire records and the ECCC station data, and record whether it was right.
 
 ## Run the notebook
 
